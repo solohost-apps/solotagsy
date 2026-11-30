@@ -2,8 +2,9 @@
 
 A SoloHost package that installs a Tagsy assistant on Pi Desktop. It is built
 on OpenClaw (the same base as SoloClaw) and ships the `tagsy` skill, which lets
-people ask why a Tagsy decision was made, file an appeal, check TAGC rewards and
-standing, and read the weekly rulebook report.
+people verify sales on the Pi ledger, check producer standing by Producer ID,
+track resource maturity, and read the weekly community report. The skill is
+read-only and needs no key or sign-in.
 
 This folder is the repository root. It contains the two files SoloHost needs
 plus the skill they install:
@@ -24,6 +25,8 @@ workspace skills directory (`/home/node/.openclaw/workspace/skills`):
    override mount), it copies from there.
 2. Otherwise it clones `TAGSY_SKILL_GIT_URL` (set by `fixed_values` in
    `config_options.yml` to this repo) and copies `skills/tagsy` out of it.
+   If `TAGSY_SKILL_REF` is set, it checks out that git tag or commit instead
+   of HEAD, so skill updates do not reach installed apps without a reinstall.
 3. If neither works, the app still boots; only the Tagsy skill is missing.
 
 ## Install in Pi Desktop
@@ -43,19 +46,25 @@ workspace skills directory (`/home/node/.openclaw/workspace/skills`):
   fast; set `GROQ_MODEL` in `.env` to change the model (default
   `openai/gpt-oss-120b`, try `openai/gpt-oss-20b` for more speed).
 - **Telegram bot token / user ID**: optional, same as SoloClaw.
-- **Tagsy API base URL**: defaults to `https://app.tagsy.org/api`. Change only
-  if Tagsy gives you a different deployment.
+- **Tagsy API base URL**: leave empty to use the built-in default
+  `https://app.tagsy.org/api`, which currently serves Tagsy testnet. Set a
+  different URL only if Tagsy gives you one.
+- **Tagsy skill version**: optional git tag or commit to pin the skill to.
+  Leave empty for the latest.
 - **Default answer language**: locale code for Tagsy answers (default `en`).
 
 ## Using the Tagsy skill
 
-After install, link your Pi account once: open the Tagsy app, sign in with Pi,
-choose "Connect SoloClaw" (the link flow is shared with SoloClaw), and paste
-the code into the SoloTagsy chat. Then ask things like "why is my reward
-held?", "file an appeal for order_9f2c", or "show me this week's report".
+No linking or sign-in is needed: the public API is open. For answers about
+your own standing, give the assistant your Producer ID (`TGP-XXXX-XXXX`) once
+in the chat and it stores it. Then ask things like "is producer
+TGP-R5QN-EVZF real?", "how close is Skin & Hair Care to maturing?", "is sale
+<id> real?", or "what happened this week?".
 
-The skill contract lives in the sibling `pi-next/contract/` folder during
-development; the public contract doc is `pi-next/contract/api-contract.md`.
+The API contract lives in `pi-next/contract/contract-tagsy-testnet-v4/` (Jay's OpenAPI
+spec and smoke test). The older `pi-next/contract/contract-tagsy-mock/` folder holds a
+draft contract and mock server for endpoints the real API does not have yet;
+it is kept for reference only.
 
 ## Local development
 

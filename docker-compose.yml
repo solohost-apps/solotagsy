@@ -1,8 +1,9 @@
 # SoloTagsy: a Tagsy assistant for SoloHost / Pi Desktop.
 # Based on the proven SoloClaw package (ref/soloclaw). Same OpenClaw image and
 # nginx proxy pattern, plus a startup step that installs the `tagsy` skill from
-# this repo's skills/ directory so the assistant can answer Tagsy questions,
-# file appeals, and read weekly reports.
+# this repo's skills/ directory so the assistant can answer questions from the
+# public Tagsy API: producer standing, sale verification, resource maturity,
+# and the weekly community report.
 #
 # Two services:
 #   proxy   - nginx sidecar. It is the pi.ui.primary service Pi Desktop embeds.
@@ -116,13 +117,23 @@ services:
           echo "tagsy skill installed from /opt/solotagsy-skills"
         elif [ -n "$${TAGSY_SKILL_GIT_URL:-}" ]; then
           rm -rf /tmp/solotagsy-src
-          if git clone --depth 1 "$$TAGSY_SKILL_GIT_URL" /tmp/solotagsy-src 2>/dev/null \
-             && [ -f /tmp/solotagsy-src/skills/tagsy/SKILL.md ]; then
-            rm -rf "$$SKILLS_DST/tagsy"
-            cp -r /tmp/solotagsy-src/skills/tagsy "$$SKILLS_DST/tagsy"
-            echo "tagsy skill installed from $$TAGSY_SKILL_GIT_URL"
+          if git clone --depth 1 "$$TAGSY_SKILL_GIT_URL" /tmp/solotagsy-src 2>/dev/null; then
+            # Optional pin: TAGSY_SKILL_REF holds a tag or commit to check out
+            # so skill updates do not reach installed apps without a reinstall.
+            if [ -n "$${TAGSY_SKILL_REF:-}" ]; then
+              git -C /tmp/solotagsy-src fetch --depth 1 origin "$$TAGSY_SKILL_REF" 2>/dev/null \
+                && git -C /tmp/solotagsy-src checkout -q FETCH_HEAD 2>/dev/null \
+                || echo "tagsy skill: ref $$TAGSY_SKILL_REF not found, using HEAD"
+            fi
+            if [ -f /tmp/solotagsy-src/skills/tagsy/SKILL.md ]; then
+              rm -rf "$$SKILLS_DST/tagsy"
+              cp -r /tmp/solotagsy-src/skills/tagsy "$$SKILLS_DST/tagsy"
+              echo "tagsy skill installed from $$TAGSY_SKILL_GIT_URL"
+            else
+              echo "tagsy skill install skipped: skills/tagsy missing"
+            fi
           else
-            echo "tagsy skill install skipped: clone failed or skills/tagsy missing"
+            echo "tagsy skill install skipped: clone failed"
           fi
         else
           echo "tagsy skill install skipped: no source configured"
@@ -389,6 +400,7 @@ services:
       TAGSY_API_BASE: '${TAGSY_API_BASE}'
       TAGSY_DEFAULT_LANG: '${TAGSY_DEFAULT_LANG}'
       TAGSY_SKILL_GIT_URL: '${TAGSY_SKILL_GIT_URL}'
+      TAGSY_SKILL_REF: '${TAGSY_SKILL_REF}'
       AGENT_SKILLS_ALLOWLIST: '${AGENT_SKILLS_ALLOWLIST}'
     volumes:
       - openclaw_home:/home/node                 # named volume persists config, plugins, pairings, workspace

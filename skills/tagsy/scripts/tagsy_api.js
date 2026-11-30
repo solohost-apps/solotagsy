@@ -1,22 +1,47 @@
 #!/usr/bin/env node
-// tagsy_api.js — helper for the Tagsy public API used by the `tagsy` skill.
+// tagsy_api.js: helper for the Tagsy public API used by the `tagsy` skill.
 // Zero dependencies. Node 18+ (global fetch).
 //
-// Commands:
-//   node tagsy_api.js link <code>          Exchange a link code for a token, save config
-//   node tagsy_api.js whoami               Show the linked identity
-//   node tagsy_api.js get <path>           GET {baseUrl}/<path>   e.g. get me/held
-//   node tagsy_api.js post <path> <json>   POST {baseUrl}/<path>  e.g. post appeals '{"a":1}'
-//   node tagsy_api.js config               Show baseUrl, language, whether a token exists
-//   node tagsy_api.js set-base <url>       Set the API base URL (include /api if needed)
-//   node tagsy_api.js set-language <lang>  Set the reply language (e.g. en, hi)
+// The Tagsy public API needs no key and no sign-in. Responses use an
+// { ok: true, ...payload } envelope; errors come back as
+// { ok: false, error: "message" } with an HTTP error status.
 //
-// Exit codes: 0 ok, 2 auth problem (re-link needed), 1 other error.
-// Stdout is always the response JSON on success. Errors go to stderr as JSON.
+// Commands:
+//   node tagsy_api.js get <path>        GET a public endpoint
+//   node tagsy_api.js pid               Show the stored Producer ID (or none)
+//   node tagsy_api.js set-pid <pid>     Store the user's Producer ID (TGP-XXXX-XXXX)
+//   node tagsy_api.js clear-pid         Forget the stored Producer ID
+//   node tagsy_api.js config            Show baseUrl, language, pid, config path
+//   node tagsy_api.js set-base <url>    Set the API base URL
+//   node tagsy_api.js set-language <lang>
+//
+// Exit codes: 0 ok, 1 error (404 maps to code "not_found").
+// Stdout on success is { ok: true, data: <response body> }.
+// Errors go to stderr as { ok: false, error: { code, message } }.
 
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+
+const DEFAULT_BASE = "https://app.tagsy.org/api";
+
+// Only these public paths may be fetched. Marketplace write paths (/mp/*)
+// need a tgk_ key that must never live in this skill, so they are refused.
+const COMMUNITY_VIEWS = ["maturity", "pools", "stats", "feed", "leaders", "spotlight", "featured"];
+const SEG = "[^/?#\\s]+";
+const PUBLIC_GET = new RegExp(
+  "^(?:" +
+    "spec|contract|" +
+    "resources(?:/" + SEG + "(?:/contributors)?)?|" +
+    "roots/" + SEG + "/producers|" +
+    "verify/" + SEG + "|producers/" + SEG + "|" +
+    "sales/" + SEG + "/verify|" +
+    "community/(?:" + COMMUNITY_VIEWS.join("|") + ")|" +
+    "marketplaces/directory|marketplaces/" + SEG + "/public" +
+  ")$"
+);
+
+const PID_RE = /^TGP-[0-9A-Z]{4}-[0-9A-Z]{4}$/i;
 
 function configPath() {
   if (process.env.TAGSY_CONFIG) return process.env.TAGSY_CONFIG;
@@ -39,22 +64,14 @@ function saveConfig(cfg) {
 }
 
 function baseUrl(cfg) {
-  return (cfg.baseUrl || process.env.TAGSY_API_BASE || "https://app.tagsy.org/api").replace(/\/+$/, "");
+  return (cfg.baseUrl || process.env.TAGSY_API_BASE || DEFAULT_BASE).replace(/\/+$/, "");
 }
 
-async function api(cfg, method, apiPath, body) {
-  const url = `${baseUrl(cfg)}/${String(apiPath).replace(/^\/+/, "")}`;
-  const headers = { "content-type": "application/json" };
-  if (cfg.token && !apiPath.startsWith("auth/link")) {
-    headers.authorization = `Bearer ${cfg.token}`;
-  }
+async function apiGet(cfg, apiPath) {
+  const url = `${baseUrl(cfg)}/${apiPath.split("/").map(encodeURIComponent).join("/")}`;
   let res;
   try {
-    res = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await fetch(url, { signal: AbortSignal.timeout(20000) });
   } catch (e) {
     fail(1, "network_error", `Cannot reach Tagsy API at ${baseUrl(cfg)}: ${e.message}`);
   }
@@ -62,13 +79,16 @@ async function api(cfg, method, apiPath, body) {
   try {
     json = await res.json();
   } catch (e) {}
-  if (!json || json.ok !== true) {
-    const err = (json && json.error) || { code: "internal_error", message: `HTTP ${res.status}` };
-    const out = { ok: false, error: err, httpStatus: res.status };
-    process.stderr.write(JSON.stringify(out) + "\n");
-    process.exit(res.status === 401 ? 2 : 1);
+  if (!res.ok || (json && json.ok === false)) {
+    const raw = json && json.error;
+    const message = typeof raw === "string" ? raw : (raw && raw.message) || `HTTP ${res.status}`;
+    const code = res.status === 404 ? "not_found" : (raw && raw.code) || `http_${res.status}`;
+    fail(1, code, message);
   }
-  return json.data;
+  if (json == null || typeof json !== "object") {
+    fail(1, "invalid_response", `Tagsy API returned a non-JSON body (HTTP ${res.status})`);
+  }
+  return json;
 }
 
 function fail(code, errCode, message) {
@@ -76,56 +96,45 @@ function fail(code, errCode, message) {
   process.exit(code);
 }
 
+function requireArg(args, usage) {
+  const v = args[0];
+  if (!v) fail(1, "validation_error", `Usage: ${usage}`);
+  return v;
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   const cfg = loadConfig();
 
   switch (cmd) {
-    case "link": {
-      const code = args[0];
-      if (!code) fail(1, "validation_error", "Usage: link <code>");
-      const data = await api(cfg, "POST", "auth/link", { code });
-      cfg.token = data.token;
-      cfg.tokenType = data.tokenType || "Bearer";
-      cfg.tokenExpiresAt = data.expiresAt || null;
-      cfg.scopes = data.scopes || [];
-      cfg.piUsername = data.piUsername || null;
-      cfg.linkedAt = new Date().toISOString();
-      // Do not persist baseUrl here: env TAGSY_API_BASE and the built-in
-      // default already resolve it, and writing a value would override env.
-      saveConfig(cfg);
-      // Print identity only; never echo the token back to the transcript more than needed.
-      console.log(JSON.stringify({ ok: true, data: { linked: true, piUsername: cfg.piUsername, scopes: cfg.scopes, tokenExpiresAt: cfg.tokenExpiresAt } }));
-      return;
-    }
-    case "whoami": {
-      if (!cfg.token) fail(2, "unauthorized", "Not linked. Ask the user for a link code from the Tagsy app.");
-      const data = await api(cfg, "GET", "auth/whoami");
-      console.log(JSON.stringify({ ok: true, data }));
-      return;
-    }
     case "get": {
-      const p = args[0];
-      if (!p) fail(1, "validation_error", "Usage: get <path>");
-      if (!cfg.token && !p.startsWith("report/weekly")) {
-        fail(2, "unauthorized", "Not linked. Ask the user for a link code from the Tagsy app.");
+      const p = requireArg(args, "get <path>");
+      if (!PUBLIC_GET.test(p)) {
+        fail(1, "validation_error",
+          `"${p}" is not a public Tagsy endpoint. Allowed: spec, contract, resources[/<key>[/contributors]], roots/<key>/producers, verify/<pid>, producers/<pid>, sales/<id>/verify, community/<view>, marketplaces/directory, marketplaces/<slug>/public`);
       }
-      const data = await api(cfg, "GET", p);
+      const data = await apiGet(cfg, p);
       console.log(JSON.stringify({ ok: true, data }));
       return;
     }
-    case "post": {
-      const [p, json] = args;
-      if (!p) fail(1, "validation_error", "Usage: post <path> <json>");
-      if (!cfg.token) fail(2, "unauthorized", "Not linked. Ask the user for a link code from the Tagsy app.");
-      let body;
-      try {
-        body = json ? JSON.parse(json) : {};
-      } catch (e) {
-        fail(1, "validation_error", "Body must be valid JSON");
+    case "pid": {
+      console.log(JSON.stringify({ ok: true, data: { pid: cfg.pid || null } }));
+      return;
+    }
+    case "set-pid": {
+      const pid = requireArg(args, "set-pid <pid>").toUpperCase();
+      if (!PID_RE.test(pid)) {
+        fail(1, "validation_error", `"${pid}" is not a Producer ID. Expected the form TGP-XXXX-XXXX.`);
       }
-      const data = await api(cfg, "POST", p, body);
-      console.log(JSON.stringify({ ok: true, data }));
+      cfg.pid = pid;
+      saveConfig(cfg);
+      console.log(JSON.stringify({ ok: true, data: { pid: cfg.pid } }));
+      return;
+    }
+    case "clear-pid": {
+      delete cfg.pid;
+      saveConfig(cfg);
+      console.log(JSON.stringify({ ok: true, data: { pid: null } }));
       return;
     }
     case "config": {
@@ -134,32 +143,28 @@ async function main() {
         data: {
           baseUrl: baseUrl(cfg),
           language: cfg.language || "en",
-          linked: Boolean(cfg.token),
-          piUsername: cfg.piUsername || null,
-          tokenExpiresAt: cfg.tokenExpiresAt || null,
+          pid: cfg.pid || null,
           configPath: configPath(),
         },
       }));
       return;
     }
     case "set-base": {
-      const url = args[0];
-      if (!url) fail(1, "validation_error", "Usage: set-base <url>");
+      const url = requireArg(args, "set-base <url>");
       cfg.baseUrl = url.replace(/\/+$/, "");
       saveConfig(cfg);
       console.log(JSON.stringify({ ok: true, data: { baseUrl: cfg.baseUrl } }));
       return;
     }
     case "set-language": {
-      const lang = args[0];
-      if (!lang) fail(1, "validation_error", "Usage: set-language <lang>");
+      const lang = requireArg(args, "set-language <lang>");
       cfg.language = lang;
       saveConfig(cfg);
       console.log(JSON.stringify({ ok: true, data: { language: lang } }));
       return;
     }
     default:
-      fail(1, "validation_error", `Unknown command "${cmd || ""}". Commands: link, whoami, get, post, config, set-base, set-language`);
+      fail(1, "validation_error", `Unknown command "${cmd || ""}". Commands: get, pid, set-pid, clear-pid, config, set-base, set-language`);
   }
 }
 

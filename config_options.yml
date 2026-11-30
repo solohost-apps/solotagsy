@@ -6,8 +6,9 @@ eyebrow: SoloHost App
 description: |
   A Tagsy assistant that runs on your node. It is built on OpenClaw, so it works
   in the browser and in Telegram with tools like web search, and it ships with
-  the Tagsy skill: ask why a reward, listing, or sale was decided, file an
-  appeal, check your TAGC rewards and standing, and read the weekly report.
+  the Tagsy skill: verify sales on the Pi ledger, check producer standing by
+  Producer ID, track how close a resource is to maturing, and read the weekly
+  community report.
 
   Pick where its model comes from: a cloud provider with an API key, your own
   Ollama server on this machine, or any OpenAI-compatible endpoint.
@@ -16,17 +17,17 @@ description: |
   go to whichever model provider you pick, as with any cloud AI service. With
   Ollama or a custom endpoint they can stay on your own hardware.
 
-  To use the Tagsy features, link your Pi account once after install: open the
-  Tagsy app, choose "Connect SoloClaw", and paste the code it shows into the
-  chat.
+  The Tagsy skill is read-only and needs no key or sign-in. For answers about
+  your own standing, give the assistant your Producer ID (TGP-XXXX-XXXX) once
+  in the chat.
 output_file: .env
 after_save: >
   Saved. Install or redeploy the package to apply. The first start downloads a
   small search plugin and the Tagsy skill, so give it a minute. When the app
-  opens, sign in with the Control UI access token you set above. To enable
-  Tagsy answers, link your Pi account in the chat with a code from the Tagsy
-  app ("Connect SoloClaw"). If you use Ollama, the model name must match one
-  from "ollama list" on your machine.
+  opens, sign in with the Control UI access token you set above. The Tagsy
+  skill needs no sign-in; for answers about your own standing, give the
+  assistant your Producer ID (TGP-XXXX-XXXX) once in the chat. If you use
+  Ollama, the model name must match one from "ollama list" on your machine.
 
 fixed_values:
   - name: TAGSY_SKILL_GIT_URL
@@ -203,11 +204,12 @@ fields:
     label: Tagsy API base URL
     type: text
     required: false
-    default: "https://app.tagsy.org/api"
+    default: ""
     help: >
-      The Tagsy API the assistant answers from. Keep the default for the Pi
-      Next demo; change it only if Tagsy gives you a different deployment.
-    env_comment: Base URL for the Tagsy public API used by the tagsy skill.
+      The Tagsy API the assistant answers from. Leave empty to use the default
+      testnet endpoint (https://app.tagsy.org/api, which currently rewrites to
+      the testnet backend). Set a different URL only if Tagsy gives you one.
+    env_comment: Base URL for the Tagsy public API used by the tagsy skill; empty means the built-in testnet default.
 
   - name: TAGSY_DEFAULT_LANG
     label: Default answer language
@@ -218,6 +220,18 @@ fields:
       Language code for Tagsy answers, for example en, hi, or tl. Users can
       switch language in the chat at any time.
     env_comment: Default locale for tagsy skill answer templates.
+
+  - name: TAGSY_SKILL_REF
+    label: Tagsy skill version (git ref)
+    type: text
+    required: false
+    default: ""
+    help: >
+      Advanced. Pin the Tagsy skill to a git tag or commit of the skill repo,
+      for example v1.0.0. Leave empty to always install the latest version.
+      Pinning stops skill updates from reaching installed apps without a
+      reinstall.
+    env_comment: Optional git ref (tag or commit) checked out after cloning the skill repo.
 
   - name: AGENT_SKILLS_ALLOWLIST
     label: Enabled skill allowlist

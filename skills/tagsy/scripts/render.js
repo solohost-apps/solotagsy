@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// render.js — render a Tagsy reason code through a per-language template.
+// render.js: render a Tagsy reason code through a per-language template.
 // The API returns codes and numbers, never sentences. This script turns a code
 // plus data fields into the user-facing string.
 //
