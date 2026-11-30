@@ -204,12 +204,12 @@ fields:
     label: Tagsy API base URL
     type: text
     required: false
-    default: ""
+    default: "https://app.tagsy.org/api"
     help: >
-      The Tagsy API the assistant answers from. Leave empty to use the default
-      testnet endpoint (https://app.tagsy.org/api, which currently rewrites to
-      the testnet backend). Set a different URL only if Tagsy gives you one.
-    env_comment: Base URL for the Tagsy public API used by the tagsy skill; empty means the built-in testnet default.
+      The Tagsy API the assistant answers from. The default
+      (https://app.tagsy.org/api) currently serves Tagsy testnet. Set a
+      different URL only if Tagsy gives you one.
+    env_comment: Base URL for the Tagsy public API used by the tagsy skill.
 
   - name: TAGSY_DEFAULT_LANG
     label: Default answer language
@@ -225,7 +225,7 @@ fields:
     label: Tagsy skill version (git ref)
     type: text
     required: false
-    default: ""
+    default: "v1.0.0"
     help: >
       Advanced. Pin the Tagsy skill to a git tag or commit of the skill repo,
       for example v1.0.0. Leave empty to always install the latest version.

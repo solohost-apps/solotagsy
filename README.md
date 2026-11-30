@@ -46,9 +46,9 @@ workspace skills directory (`/home/node/.openclaw/workspace/skills`):
   fast; set `GROQ_MODEL` in `.env` to change the model (default
   `openai/gpt-oss-120b`, try `openai/gpt-oss-20b` for more speed).
 - **Telegram bot token / user ID**: optional, same as SoloClaw.
-- **Tagsy API base URL**: leave empty to use the built-in default
-  `https://app.tagsy.org/api`, which currently serves Tagsy testnet. Set a
-  different URL only if Tagsy gives you one.
+- **Tagsy API base URL**: defaults to `https://app.tagsy.org/api`, which
+  currently serves Tagsy testnet. Set a different URL only if Tagsy gives you
+  one.
 - **Tagsy skill version**: optional git tag or commit to pin the skill to.
   Leave empty for the latest.
 - **Default answer language**: locale code for Tagsy answers (default `en`).
